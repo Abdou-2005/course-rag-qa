@@ -49,7 +49,10 @@ def load_index() -> Index:
 def run_index(pdfs: list[Path], pages: tuple[int, int] | None) -> None:
     """Build the index if the PDFs or settings changed, and report what is in it."""
     start = time.perf_counter()
-    index, built = build_or_load(pdfs, INDEX_DIR, pages)
+    try:
+        index, built = build_or_load(pdfs, INDEX_DIR, pages)
+    except ValueError as error:  # no text in the PDFs
+        sys.exit(str(error))
     status = f"Indexed in {time.perf_counter() - start:.0f}s" if built else "Index is up to date"
     print(f"{status}: {len(index.pages)} pages, {len(index.chunk_text)} chunks.")
 
