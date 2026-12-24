@@ -6,9 +6,15 @@ import anthropic
 import httpx2
 import pytest
 
-from course_rag import generate
-from course_rag.generate import NO_CREDENTIALS, answer_question
+from course_rag import claude
+from course_rag.claude import NO_CREDENTIALS
+from course_rag.generate import answer_question, unavailable
 from course_rag.ingest import Page
+
+
+def ask(question, pages, **options):
+    return answer_question(question, pages, backend="anthropic", **options)
+
 
 PAGES = [
     Page("derivatives.pdf", 12, "The chain rule states ..."),
@@ -66,7 +72,7 @@ def api(monkeypatch):
         max_retries=0,
         http_client=anthropic.DefaultHttpxClient(transport=transport),
     )
-    monkeypatch.setattr(generate, "get_client", lambda: client)
+    monkeypatch.setattr(claude, "get_client", lambda: client)
     return fake
 
 
@@ -79,7 +85,7 @@ def test_citations_become_page_markers(api):
             text_block("Good luck!"),
         ]
     )
-    answer = answer_question("What is the chain rule?", PAGES)
+    answer = ask("What is the chain rule?", PAGES)
     assert answer.text == (
         "Multiply the derivatives. [p. 12] It is also used for cost. [p. 40] [p. 12]\nGood luck!"
     )
@@ -91,12 +97,12 @@ def test_citations_become_page_markers(api):
 def test_markers_name_the_file_when_there_are_several(api):
     api.set_reply([text_block("Yes.", (1, "limit"))])
     pages = [PAGES[0], Page("limits.pdf", 3, "limit")]
-    assert answer_question("?", pages).text == "Yes. [limits.pdf, p. 3]"
+    assert ask("?", pages).text == "Yes. [limits.pdf, p. 3]"
 
 
 def test_request_has_one_citable_document_per_page(api):
     api.set_reply([text_block("ok")])
-    answer_question("What is the chain rule?", PAGES, model="claude-sonnet-5-6", effort="low")
+    ask("What is the chain rule?", PAGES, model="claude-sonnet-5-6", effort="low")
 
     request = api.requests[0]
     body = json.loads(request.content)
@@ -112,20 +118,20 @@ def test_request_has_one_citable_document_per_page(api):
 
 def test_not_in_the_material(api):
     api.set_reply([text_block("Not in the material. Page 12 is the closest.", (0, "chain"))])
-    assert answer_question("What is a Taylor series?", PAGES).not_in_material
+    assert ask("What is a Taylor series?", PAGES).not_in_material
 
 
 def test_refusal_discards_partial_text(api):
     details = {"type": "refusal", "category": None, "explanation": "Policy."}
     api.set_reply([text_block("Partial")], "refusal", details)
-    answer = answer_question("?", PAGES)
+    answer = ask("?", PAGES)
     assert answer.text == ""
     assert "declined" in answer.problem and "Policy." in answer.problem
 
 
 def test_cut_off_answer_is_kept_and_flagged(api):
     api.set_reply([text_block("The chain rule")], "max_tokens")
-    answer = answer_question("?", PAGES)
+    answer = ask("?", PAGES)
     assert answer.text == "The chain rule"
     assert "cut off" in answer.problem
 
@@ -133,9 +139,10 @@ def test_cut_off_answer_is_kept_and_flagged(api):
 def test_api_errors_become_a_readable_problem(api):
     api.status = 401
     api.reply = {"type": "error", "error": {"type": "authentication_error", "message": "bad key"}}
-    assert "credentials" in answer_question("?", PAGES).problem
+    assert "credentials" in ask("?", PAGES).problem
 
 
 def test_without_credentials_generation_is_off(monkeypatch):
-    monkeypatch.setattr(generate, "get_client", lambda: None)
-    assert answer_question("?", PAGES).problem == NO_CREDENTIALS
+    monkeypatch.setattr(claude, "get_client", lambda: None)
+    assert ask("?", PAGES).problem == NO_CREDENTIALS
+    assert unavailable("anthropic") == NO_CREDENTIALS

@@ -8,13 +8,22 @@ import time
 from functools import partial
 from pathlib import Path
 
+from course_rag.claude import EFFORTS
 from course_rag.evaluate import (
-    evaluate_answers,
+    answer_log,
+    answer_report,
     evaluate_retrieval,
     load_questions,
     retrieval_report,
+    run_answers,
 )
-from course_rag.generate import DEFAULT_MODEL, EFFORTS, NO_CREDENTIALS, answer_question, get_client
+from course_rag.generate import (
+    BACKENDS,
+    DEFAULT_BACKEND,
+    answer_question,
+    default_model,
+    unavailable,
+)
 from course_rag.ingest import find_pdfs
 from course_rag.render import highlight, snippet
 from course_rag.retrieval import RETRIEVERS, Hit, Index, build_or_load
@@ -71,13 +80,15 @@ def run_ask(args: argparse.Namespace) -> None:
     if args.retrieval_only:
         print_hits(hits, args.question)
         return
-    answer = answer_question(args.question, [hit.page for hit in hits], args.model, args.effort)
+    pages = [hit.page for hit in hits]
+    answer = answer_question(args.question, pages, args.backend, args.model, args.effort)
     if answer.text:
         print(answer.text)
         if answer.citations:
             print("\nSources:")
         for source in dict.fromkeys(answer.citations):
-            print(f'  {source.page.title}: "{snippet(source.quote, args.question, 160)}"')
+            quote = f': "{snippet(source.quote, args.question, 160)}"' if source.quote else ""
+            print(f"  {source.page.title}{quote}")
     if answer.problem:
         print(f"\nNote: {answer.problem}")
     if not answer.text:
@@ -85,16 +96,22 @@ def run_ask(args: argparse.Namespace) -> None:
 
 
 def run_eval(args: argparse.Namespace) -> None:
-    """Report retrieval metrics and, if Claude is available, check every generated answer."""
+    """Report retrieval metrics and, if the backend is available, check every generated answer."""
     index, questions = load_index(), load_questions(QUESTIONS)
     print(retrieval_report(evaluate_retrieval(index, questions), questions))
     if args.retrieval_only:
         return
-    if get_client() is None:
-        print(f"\nAnswers were not evaluated. {NO_CREDENTIALS}")
+    if reason := unavailable(args.backend, args.model):
+        print(f"\nAnswers were not evaluated. {reason}")
         return
-    answer = partial(answer_question, model=args.model, effort=args.effort)
-    print("\n" + evaluate_answers(index, questions, answer))
+    model = args.model or default_model(args.backend)
+    answer = partial(answer_question, backend=args.backend, model=model, effort=args.effort)
+    answer("warm up", index.pages[:1])  # load the model first, so that it is not timed
+    results = run_answers(index, questions, answer)
+    print(f"\nModel: {model} ({args.backend})\n{answer_report(results)}")
+    if args.save_answers:
+        text = f"# Eval answers from {model}\n\n{answer_log(results)}"
+        args.save_answers.write_text(text, encoding="utf-8", newline="\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -114,10 +131,18 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("-k", type=int, default=5, help="number of pages to retrieve (default: 5)")
 
     evaluate = commands.add_parser("eval", help="measure retrieval and answers on eval/")
+    evaluate.add_argument("--save-answers", type=Path, help="also write the answers to this file")
     for command in (ask, evaluate):
-        command.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
-        command.add_argument("--effort", choices=EFFORTS, default="medium")
-        command.add_argument("--retrieval-only", action="store_true", help="do not call Claude")
+        command.add_argument(
+            "--backend",
+            choices=BACKENDS,
+            default=DEFAULT_BACKEND,
+            help="ollama is free and local (default); anthropic is the paid Claude API",
+        )
+        defaults = ", ".join(f"{default_model(name)} for {name}" for name in BACKENDS)
+        command.add_argument("--model", help=f"default: {defaults}")
+        command.add_argument("--effort", choices=EFFORTS, default="medium", help="Claude only")
+        command.add_argument("--retrieval-only", action="store_true", help="only show the pages")
     return parser
 
 

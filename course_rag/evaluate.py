@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import statistics
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from course_rag.generate import Answer
+from course_rag.answer import Answer
 from course_rag.ingest import Page
 from course_rag.retrieval import RETRIEVERS, Hit, Index
 
@@ -89,25 +90,57 @@ def is_correct(question: Question, answer: Answer) -> bool:
     return not answer.not_in_material and bool(cited & set(question.pages))
 
 
-def evaluate_answers(
+@dataclass(frozen=True)
+class Result:
+    """One generated answer and how long it took to write."""
+
+    question: Question
+    answer: Answer
+    seconds: float
+
+
+def run_answers(
     index: Index, questions: list[Question], answer: Callable[[str, list[Page]], Answer], k: int = 5
-) -> str:
-    """Generate an answer to every question, then report what was cited and whether it is right."""
+) -> list[Result]:
+    """Answer every question, one at a time so that the timings are not distorted."""
+    results = []
+    for question in questions:
+        pages = [hit.page for hit in index.search(question.question, k)]
+        start = time.perf_counter()
+        reply = answer(question.question, pages)
+        results.append(Result(question, reply, time.perf_counter() - start))
+    return results
 
-    def ask(question: Question) -> Answer:
-        return answer(question.question, [hit.page for hit in index.search(question.question, k)])
 
-    index.search("warm up")  # load the embedding model once, before the threads start
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        answers = list(pool.map(ask, questions))
+def answer_report(results: list[Result]) -> str:
+    """Scores for answerable and unanswerable questions, speed, then one row per question."""
+    lines = []
+    for name, group in (
+        ("Cites a correct page", [r for r in results if r.question.pages]),
+        ("Unanswerable questions refused", [r for r in results if not r.question.pages]),
+    ):
+        correct = sum(is_correct(r.question, r.answer) for r in group)
+        lines.append(f"{name}: {correct}/{len(group)}")
+    seconds = [r.seconds for r in results]
+    lines.append(
+        f"Seconds per answer: median {statistics.median(seconds):.1f}, max {max(seconds):.1f}"
+    )
 
     rows = []
-    for question, reply in zip(questions, answers, strict=True):
-        cited = sorted({citation.page.page for citation in reply.citations})
-        said = "not in the material" if reply.not_in_material else ", ".join(map(str, cited)) or "-"
-        verdict = "yes" if is_correct(question, reply) else "no"
-        expected = ", ".join(map(str, question.pages)) or "not in the material"
-        rows.append([question.question, expected, reply.problem or said, verdict])
-    correct = sum(row[-1] == "yes" for row in rows)
-    table = markdown_table(["Question", "Correct pages", "Cited pages", "Correct"], rows)
-    return f"Answers: {correct}/{len(rows)} correct\n\n{table}"
+    for r in results:
+        cited = sorted({citation.page.page for citation in r.answer.citations})
+        said = "not in the material" if r.answer.not_in_material else ", ".join(map(str, cited))
+        expected = ", ".join(map(str, r.question.pages)) or "not in the material"
+        verdict = "yes" if is_correct(r.question, r.answer) else "no"
+        rows.append([r.question.question, expected, said or "-", verdict, f"{r.seconds:.1f}"])
+    table = markdown_table(["Question", "Correct pages", "Cited pages", "Correct", "Seconds"], rows)
+    return "\n".join(lines) + f"\n\n{table}"
+
+
+def answer_log(results: list[Result]) -> str:
+    """Every answer in full, so that a person can check what the scores cannot."""
+    parts = []
+    for r in results:
+        note = f"\n\n> Note: {r.answer.problem}" if r.answer.problem else ""
+        parts.append(f"## {r.question.id}. {r.question.question}\n\n{r.answer.text}{note}\n")
+    return "\n".join(parts)

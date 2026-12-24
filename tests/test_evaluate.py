@@ -3,15 +3,17 @@ from pathlib import Path
 import pytest
 from conftest import fake_embed
 
+from course_rag.answer import Answer, Citation
 from course_rag.evaluate import (
     Question,
-    evaluate_answers,
+    answer_log,
+    answer_report,
     first_correct_rank,
     is_correct,
     load_questions,
+    run_answers,
     summarize,
 )
-from course_rag.generate import Answer, Citation
 from course_rag.ingest import Page
 from course_rag.retrieval import Hit, Index
 from course_rag.sample import SAMPLE_PAGES
@@ -62,5 +64,9 @@ def test_answer_report_counts_correct_answers():
     def cite_first_page(question, pages):
         return Answer("Yes.", [Citation(pages[0], "")])
 
-    report = evaluate_answers(index, questions, cite_first_page)
-    assert report.startswith("Answers: 1/2 correct")
+    results = run_answers(index, questions, cite_first_page)
+    report = answer_report(results)
+    assert "Cites a correct page: 1/1" in report
+    assert "Unanswerable questions refused: 0/1" in report
+    assert "| limit | 1 | 1 | yes |" in report
+    assert "## 1. limit\n\nYes." in answer_log(results)
