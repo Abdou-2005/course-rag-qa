@@ -182,8 +182,9 @@ A small model does not always obey, so the code checks its reply:
    and rewritten as `[p. 12]`. For a range, the first and last page are checked.
 2. **Look up each page.** If it was not among the retrieved pages, the marker becomes
    `[p. 99: not a retrieved page]` and the reader sees a warning.
-3. **Require evidence.** If no marker is valid, the reply is discarded. The student sees "Not in the
-   material" with the closest pages.
+3. **Require evidence.** If no marker is valid, the model gets one reminder: add the labels, or refuse.
+   If that fails too, the reply is discarded. The student sees "Not in the material" with the closest
+   pages.
 
 **What this proves, and what it does not.** The check guarantees that every accepted page number
 belongs to a page the model was given. It does *not* prove that the page supports the sentence, or
@@ -211,13 +212,13 @@ how to fix it and still shows the retrieved pages. `--retrieval-only` does the s
 
 *Code: [evaluate.py](../course_rag/evaluate.py). Questions: [questions.jsonl](../eval/questions.jsonl)*
 
-The test set has 15 questions on chapters 2 and 3 of the demo textbook:
+The main test set has 15 questions on chapters 2 and 3 of the demo textbook:
 
 - 6 *keyword* questions, worded like the book.
 - 6 *paraphrase* questions, worded the way a student might ask.
 - 3 *unanswerable* questions, whose topics are not explained in these chapters.
 
-For each answerable question, the key lists every page that answers it on its own.
+For each answerable question, the key lists the pages that answer it on their own.
 
 ### Retrieval metrics
 
@@ -243,26 +244,119 @@ $$
 The hybrid puts a correct page first more often than either method alone. The remaining miss is "How do
 I differentiate x raised to the power x?": extraction turns xˣ into `xx`, so there is nothing to match.
 
+On the six answerable questions of the fresh set (introduced below), the hybrid scores lower at the top:
+hit@1 0.50, hit@3 1.00, hit@5 1.00, MRR 0.69. It is still the best of the three (MRR 0.56 for embeddings
+and 0.46 for BM25), and a correct page always reached the language model.
+
 ### Answer metrics
 
 $$
-\text{citation accuracy} = \frac{\text{answerable questions whose answer cites a correct page}}{12}
+\text{citation accuracy} = \frac{\text{answerable questions whose answer cites a correct page}}{\text{answerable questions}}
 \qquad
-\text{refusal rate} = \frac{\text{unanswerable questions refused}}{3}
+\text{refusal rate} = \frac{\text{unanswerable questions refused}}{\text{unanswerable questions}}
 $$
 
-@@RESULTS@@
+An answer counts as correct if it cites at least one page from the key. After the first run, one feature
+was added (the reminder described below), so a second set of 12 questions was written to test it
+fairly: 6 answerable and 6 unanswerable, with the key fixed before the model saw them. Nothing was
+changed after that run.
+
+| Local model `qwen3.5:4b` | Main set | Fresh set |
+| --- | --- | --- |
+| Cites a correct page | 11/12 | 5/6 |
+| Unanswerable question refused | 3/3 | 5/6 |
+| Seconds per answer, median (slowest) | 1.7 (3.0) | 1.3 (1.9) |
+
+Measured on a laptop with an NVIDIA RTX 5080 GPU, after the model was loaded. The model used about
+4 GB of graphics memory. On the same laptop's processor alone (Intel Core Ultra 9 275HX), three
+questions took 20, 22 and 25 seconds.
+
+**What the reminder changed.** In the first run the model scored 9/12. The three misses were replies
+without any page label, which the code had discarded. Two of them were correct explanations. The program
+now asks once more: add the labels, or refuse. That raised the main set to 11/12. Because the idea came
+from these questions, the main score is slightly flattering, and the fresh set is the better guide.
+
+**What the scores hide.** Every answer is saved in
+[eval/answers-qwen3.5-4b.md](../eval/answers-qwen3.5-4b.md) and
+[eval/holdout-answers-qwen3.5-4b.md](../eval/holdout-answers-qwen3.5-4b.md). Reading them against the
+book (with AI assistance) shows four kinds of failure:
+
+| Failure | Example |
+| --- | --- |
+| Real page, wrong support | For "What is a one-sided limit?" the explanation is right, but it cites p. 143, which only announces the topic. The definition starts on p. 151, which the model also had. |
+| Cited, but not helpful | For the derivative of eˣ it cites p. 344, a correct page, yet says the material does not state the answer. This counts as correct in the table and should not. |
+| Refusal in the wrong form | For the Fundamental Theorem of Calculus it says the material does not state it, but adds five page labels. The code expects the exact words "Not in the material", so this counts as a failure. |
+| Invented page | For x to the power x, it mentions p. 301, which it was never given. The check caught and flagged it. |
+
+On the 18 answerable questions of both sets, 16 answers cite a correct page, and 15 of those also explain
+the point correctly.
 
 ## 9. Local model or Claude API?
 
-@@COMPARE@@
+The app works with either. The Claude backend is tested against a fake API only: **no paid request was
+made, so this project has no measured quality or speed for Claude.** What follows about Claude comes
+from its documentation or is marked as an expectation.
+
+| | Local model (default) | Claude API (optional) |
+| --- | --- | --- |
+| **Cost** | Free, apart from electricity | Paid per token, see below |
+| **Privacy** | Questions and pages stay on your computer | Questions and the retrieved pages are sent to Anthropic |
+| **Quality** | Measured: 16/18 correct citations, 8/9 refusals | Not measured. Expected to be better: a much larger model |
+| **Speed** | Measured: 1 to 3 s with a strong GPU, 20 to 25 s without | Not measured. Depends on the network and model, not on your computer |
+| **Hardware** | 3.3 GB download, about 4 GB of free memory, a GPU for speed | Any computer with internet |
+| **Offline** | Yes, after setup | No |
+| **Citations** | The model writes page labels, the code checks them | The API returns the page and the exact quote |
+| **Setup** | Install Ollama, download a model | Create an account, buy credit, set a key |
+
+### Cost of the API
+
+Prices per million tokens on 24 December 2026, from
+[Anthropic's price list](https://platform.claude.com/docs/en/about-claude/pricing). The last column is an
+estimate for 4,000 input tokens (five pages and the instructions) and 500 output tokens per question.
+Real usage will differ, and thinking counts as output.
+
+| Model | Input | Output | Estimate for 1,000 questions |
+| --- | --- | --- | --- |
+| Claude Opus 5.6 (the backend's default) | $4.00 | $20.00 | $26 |
+| Claude Sonnet 5.6 | $2.00 | $10.00 | $13 |
+| Claude Haiku 5.5 | $0.10 | $0.50 | $0.65 |
+
+There is no free tier, and the smallest credit purchase is $5.
+
+### Prompt-based or native citations
+
+| | Prompt-based (local) | Native (Claude API) |
+| --- | --- | --- |
+| Who writes the page number | The model, as ordinary text | The code, from the document index the API returns |
+| Can it name a page that was not sent? | Yes, so the code must check | No, the API guarantees valid pointers |
+| Can it forget to cite? | Yes, 3 of 15 times before the reminder was added | Yes, a passage can come back without a citation |
+| Evidence for the reader | A page number | A page number and the exact quote |
+| Does it prove the claim? | No | No, but the quote makes checking much faster |
+
+### What changes in the code
+
+Nothing in ingestion, retrieval or evaluation. Both backends return the same `Answer` object, so the
+switch is one flag, `--backend anthropic`, or one click in the app.
+
+| Step | [local.py](../course_rag/local.py) | [claude.py](../course_rag/claude.py) |
+| --- | --- | --- |
+| Send the pages | One long message with labelled pages | One `document` block per page |
+| Get page numbers | Find labels in the text and check each one | Read `document_index` from each citation |
+| No citation | Remind once, then discard the reply | Show the reply as it is |
+| Typical problem | Ollama not running, model not downloaded | Missing key, rate limit, no network |
+
+**Which one to use?** The local model fits this project's goal: free, private, and good enough to find
+and explain the right page most of the time. Claude is worth testing where wrong answers cost more, or
+on computers too slow for a local model.
 
 ## 10. Limitations
 
-- **Small test set.** With 12 answerable questions, one question moves a score by 0.08. With three
-  unanswerable ones, the refusal rate is only a first indication.
-- **One author.** The same person wrote the questions and the answer key. Three correct pages were
-  added to the key after reading the retrievers' top results, which can favour these retrievers.
+- **Small test sets.** In the main set, one question moves a score by 0.08. With nine unanswerable
+  questions in total, the refusal rate is only a first indication.
+- **No independent labels.** The questions and the answer key were written together, with AI assistance,
+  by one author. Three correct pages were added to the main key after reading the retrievers' top
+  results, which can favour these retrievers. Real student questions, labelled by a teacher, would be
+  stronger evidence.
 - **One book in English.** Slides, French material and handwriting were not tested.
 - **Damaged formulas.** Both the search and the language model see `x2` for x². This matters more in
   Calculus than in most subjects.
@@ -272,7 +366,23 @@ $$
 
 ## 11. How the Claude API could improve performance
 
-@@CLAUDE@@
+These are ideas to test, not results. Each one targets a failure seen in section 8.
+
+1. **Run the same evaluation.** `python -m course_rag eval --backend anthropic` already works. The first
+   27 questions would cost about $0.70 with the estimate above, and would replace expectation with
+   measurement.
+2. **Quotes instead of page numbers.** With native citations, the one-sided limit mistake would be
+   visible at once: the quoted sentence would not contain the definition.
+3. **Read the page, not the damaged text.** Claude can take PDF pages directly and see formulas and
+   graphs as images. That targets the biggest weakness here, flattened formulas. Its citations still
+   point to extracted text, not to images.
+4. **Better search questions.** A model could rewrite "x raised to the power x" as "logarithmic
+   differentiation" before the search. This is the one question for which retrieval fails. A larger
+   local model could try this too.
+5. **An automatic judge.** A strong model could check whether each cited page supports its sentence. The
+   current score cannot see that. The judge itself would need checking against human labels.
+6. **Cheaper requests.** Batch processing halves the price when answers can wait, as in an evaluation.
+   Haiku 5.5 costs about 40 times less than Opus 5.6, so it is worth measuring whether it is enough.
 
 ## 12. Files, commands and settings
 
@@ -290,7 +400,7 @@ $$
 | [course_rag/evaluate.py](../course_rag/evaluate.py) | Metrics and reports |
 | [course_rag/render.py](../course_rag/render.py) | Snippets and highlighted words |
 | [course_rag/sample.py](../course_rag/sample.py) | Downloads the demo textbook |
-| [eval/](../eval) | Questions with checked pages, and the saved answers of the local model |
+| [eval/](../eval) | `questions.jsonl` (main set), `holdout.jsonl` (fresh set), and the local model's saved answers |
 | [tests/](../tests) | Tests; both language models are replaced by fakes, so no model or key is needed |
 
 ```bash
@@ -301,6 +411,7 @@ python -m course_rag ask "..." --model llama3.2:3b       # another Ollama model,
 python -m course_rag ask "..." --backend anthropic       # Claude API
 python -m course_rag ask "..." --retrieval-only          # pages only
 python -m course_rag eval --save-answers answers.md      # all metrics, and every answer in full
+python -m course_rag eval --questions eval/holdout.jsonl # the fresh question set
 ```
 
 | Setting | Value | Where |

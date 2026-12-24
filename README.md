@@ -3,11 +3,15 @@
 Ask a Calculus question and get an answer drawn only from the course PDF, with the exact page behind
 each claim. If the material doesn't cover the question, the app says so.
 
-![The app answering a question about nested functions in retrieval-only mode: the first page it finds, p. 295, states the chain rule](docs/screenshot.png)
+It is free and private: search and answers both run on your own computer.
 
-*Retrieval-only mode, which needs no API key. The question never mentions the chain rule, but the
-first page found is the one that introduces it. With a key, Claude's cited answer appears above the
-pages.*
+![The app explaining how to differentiate a nested function with the chain rule, citing pages 295 and 296](docs/screenshot.png)
+
+*A real answer from the local model. The question never mentions the chain rule, but the search finds
+the pages that introduce it.*
+
+**[Read the full documentation](docs/DOCUMENTATION.md)**: how each part works, the formulas, the
+evaluation, and a comparison of the free local model with the Claude API.
 
 ## How it works
 
@@ -18,43 +22,52 @@ flowchart LR
     B --> D[MiniLM embeddings<br/>meaning]
     C --> E[Rank fusion<br/>top 5 pages]
     D --> E
-    E --> F[Claude<br/>with citations]
-    F --> G["Answer with [p. 296]<br/>references"]
+    E --> F[Local model<br/>via Ollama]
+    F --> H[Citation check]
+    H --> G["Answer with [p. 296]<br/>references"]
 ```
 
 1. **Read.** Each PDF page is extracted on its own. Long pages are split into overlapping chunks, and
    every chunk keeps its file name and page number.
 2. **Retrieve.** BM25 finds pages that share the question's words. A small embedding model, run
    locally, finds pages with a similar meaning. Reciprocal rank fusion merges the two rankings.
-3. **Answer.** The five best pages go to Claude, each as a separate document. Claude's API returns the
-   passage behind each claim, so the page numbers come from the source and not from the model's memory.
+3. **Answer.** The five best pages go to a small language model that runs on your computer. It must cite
+   a page for its claims.
+4. **Check.** The code looks up every cited page. A page that was not retrieved is flagged. An answer
+   without any valid citation is replaced by "Not in the material" and the closest pages.
+
+The Claude API is an optional, paid alternative to the local model.
 
 | File | Job |
 | --- | --- |
 | [course_rag/ingest.py](course_rag/ingest.py) | PDF to pages to chunks |
 | [course_rag/retrieval.py](course_rag/retrieval.py) | BM25, embeddings, rank fusion, index cache |
-| [course_rag/generate.py](course_rag/generate.py) | Prompt, API request, citations to page numbers |
+| [course_rag/generate.py](course_rag/generate.py) | Chooses the local model or Claude |
+| [course_rag/local.py](course_rag/local.py) | Local model with Ollama, citation check |
+| [course_rag/claude.py](course_rag/claude.py) | Claude API with native citations |
 | [course_rag/evaluate.py](course_rag/evaluate.py) | Retrieval metrics and answer checks |
 | [course_rag/cli.py](course_rag/cli.py), [app.py](app.py) | Command line and web page |
 
 ## Quickstart
 
-You need Python 3.11 or newer.
+You need Python 3.11 or newer and [Ollama](https://ollama.com/download).
 
 ```bash
 git clone https://github.com/Abdou-2005/course-rag-qa && cd course-rag-qa
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+ollama pull qwen3.5:4b           # the local language model (3.3 GB)
 python -m course_rag sample      # downloads the demo textbook (40 MB) and indexes two chapters
 streamlit run app.py             # or: python -m course_rag ask "What is the chain rule?"
 ```
 
-**Without an API key**, everything except the written answer works: you see the best pages with the
-matching words highlighted. To turn on answers:
+The model needs about 4 GB of memory. It is fast on a GPU and slower without one. Any other Ollama model
+works with `--model`.
 
-```bash
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
-```
+**Without Ollama**, you still see the best pages with the matching words highlighted.
+
+**With the Claude API** (paid), set `ANTHROPIC_API_KEY` and add `--backend anthropic`, or choose it in the
+app's sidebar.
 
 **With your own slides**, put the PDFs in `data/` (git-ignored) and run `python -m course_rag index data/`.
 
@@ -94,14 +107,29 @@ page counts as correct only if it answers the question by itself. The answer key
 running any retriever. Reading the top results of all three then turned up three correct pages it had
 missed, and these were added.
 
-**Answers are not scored yet.** With credentials, the same command also checks that each answer cites
-a correct page and that the three uncovered questions get "Not in the material". So far this part has
-only been tested against a mocked API.
+### Answers from the local model
+
+The same command checks that each answer cites a correct page, and that uncovered questions are refused.
+The [fresh set](eval/holdout.jsonl) has 12 more questions, written to test the last change to the answer
+code, with the key fixed before the model saw them.
+
+| `qwen3.5:4b` | Main set | Fresh set |
+| --- | --- | --- |
+| Cites a correct page | 11/12 | 5/6 |
+| Uncovered question refused | 3/3 | 5/6 |
+| Median seconds per answer (RTX 5080 laptop GPU) | 1.7 | 1.3 |
+
+Without the GPU, three test questions took 20 to 25 seconds each.
+
+A correct page does not guarantee a correct answer. In one case the model cited a right page but wrongly
+said that the material had no answer. The [documentation](docs/DOCUMENTATION.md#8-evaluation) lists every
+kind of failure, and all answers are saved in [eval/](eval). The Claude backend has only been tested
+against a fake API, so it has no scores yet.
 
 ## Limitations and next steps
 
-- **Formulas.** Text extraction loses exponents, fractions and root signs. The prompt warns Claude
-  about this. The next step is extracting formulas as LaTeX, or sending Claude the page image.
+- **Formulas.** Text extraction loses exponents, fractions and root signs. The prompt warns the
+  model about this. The next step is extracting formulas as LaTeX, or using a model that reads images.
 - **Scanned slides and handwritten notes.** These have no text layer, so they need OCR first.
 - **Spoken questions.** Speech-to-text with Whisper could feed the same pipeline.
 - **OneNote.** Course notes could be ingested from a PDF export, keeping page references.
@@ -109,8 +137,8 @@ only been tested against a mocked API.
 
 ## Tests
 
-`pytest` runs in seconds and needs no key or network. The tests cover page numbers surviving chunking,
-retrieval on a small fixture, and mapping citations to pages. `ruff check .` is clean.
+`pytest` runs in seconds and needs no model, key or network. The tests cover page numbers surviving
+chunking, retrieval on a small fixture, and checking citations with a fake Ollama server and Claude API. `ruff check .` is clean.
 
 ## Author
 
