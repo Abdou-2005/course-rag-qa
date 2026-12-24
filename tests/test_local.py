@@ -25,6 +25,7 @@ def server(monkeypatch):
         status = 200
         error: Exception | None = None
         text = ""
+        later_text = None  # the reply to every request after the first, if it differs
         done_reason = "stop"
 
         def __init__(self):
@@ -36,7 +37,8 @@ def server(monkeypatch):
                 raise self.error
             if self.status != 200:
                 return httpx.Response(self.status, json={"error": "model not found"})
-            message = {"role": "assistant", "content": self.text}
+            is_later = len(self.requests) > 1 and self.later_text is not None
+            message = {"role": "assistant", "content": self.later_text if is_later else self.text}
             reply = {"model": "m", "message": message, "done_reason": self.done_reason}
             return httpx.Response(200, json=reply)
 
@@ -101,6 +103,23 @@ def test_reply_without_a_valid_citation_is_discarded(server, text):
     assert answer.not_in_material
     assert answer.text == "Not in the material. The closest pages found are: p. 12, p. 40."
     assert "discarded" in answer.problem
+
+
+def test_forgotten_citation_gets_one_reminder(server):
+    server.text, server.later_text = "Multiply them.", "Multiply them [p. 12]."
+    answer = answer_question("?", PAGES)
+    assert answer.text == "Multiply them [p. 12]."
+    assert answer.problem is None
+    first, second = server.requests
+    assert second["messages"][:2] == first["messages"]
+    assert second["messages"][2] == {"role": "assistant", "content": "Multiply them."}
+    assert second["messages"][3]["content"] == local.REMINDER
+
+
+def test_model_that_never_cites_is_asked_only_twice(server):
+    server.text = "Trust me."
+    assert answer_question("?", PAGES).not_in_material
+    assert len(server.requests) == 2
 
 
 def test_refusal_points_to_the_closest_pages(server):

@@ -40,6 +40,19 @@ def test_shows_the_answer_with_its_page_markers(app, monkeypatch):
     assert "**calc.pdf, p. 4**" in shown
 
 
+def test_dollar_signs_are_formulas_only_in_latex_answers(app, monkeypatch):
+    monkeypatch.setattr(generate, "unavailable", lambda *_: None)
+    replies = {
+        "What is a square?": Answer("$x^2$ [p. 4]", latex=True),
+        "What does it cost?": Answer("It costs $5 [p. 4]"),
+    }
+    monkeypatch.setattr(generate, "answer_question", lambda question, *_: replies[question])
+    ask(app, "What is a square?")
+    assert "$x^2$ [p. 4]" in [element.value for element in app.markdown]
+    ask(app, "What does it cost?")
+    assert r"It costs \$5 [p. 4]" in [element.value for element in app.markdown]
+
+
 def test_retrieval_only_mode_still_shows_pages(app, monkeypatch):
     monkeypatch.setattr(generate, "unavailable", lambda *_: "Ollama is not running.")
     ask(app, "What is a limit?")

@@ -54,7 +54,8 @@ if question.strip():
         answer = Answer(problem=off) if off else answer_question(question, pages, backend, model)
 
     if answer.text:
-        st.markdown(answer.text.replace("$", r"\$"))  # a bare $ would start a LaTeX formula
+        # Outside LaTeX answers, a bare $ is money and must not start a formula.
+        st.markdown(answer.text if answer.latex else answer.text.replace("$", r"\$"))
     if answer.problem:
         (st.info if off else st.warning)(answer.problem)
 

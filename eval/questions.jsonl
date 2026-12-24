@@ -1,6 +1,6 @@
 {"id": 1, "kind": "keyword", "question": "What does the squeeze theorem say?", "pages": [178, 179, 217, 219]}
 {"id": 2, "kind": "keyword", "question": "What does the Intermediate Value Theorem say?", "pages": [196, 216, 219]}
-{"id": 3, "kind": "keyword", "question": "What is the quotient rule for derivatives?", "pages": [263, 343]}
+{"id": 3, "kind": "keyword", "question": "What is the quotient rule for derivatives?", "pages": [263, 343, 345]}
 {"id": 4, "kind": "keyword", "question": "What three conditions make a function continuous at a point?", "pages": [188, 189, 216, 219]}
 {"id": 5, "kind": "keyword", "question": "What are the derivatives of sin x and cos x?", "pages": [286, 291, 343, 346]}
 {"id": 6, "kind": "keyword", "question": "What is the epsilon-delta definition of a limit?", "pages": [202, 203, 216]}

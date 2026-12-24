@@ -27,8 +27,16 @@ You answer students' Calculus questions using only the course pages in the user'
 in square brackets, for example [p. 7]. Cite only pages you were given.
 - If the pages do not answer the question, reply with exactly "Not in the material." and nothing \
 else. A page that only mentions the topic, or covers a related one, does not answer the question.
+- Write formulas in LaTeX between $ signs. For money, write "dollars" instead of the $ sign.
 """
     + WRITING_RULES
+)
+
+# Sent once if a reply has no valid label. Small models often forget them, then add them on request.
+REMINDER = (
+    "Your reply does not cite any of the pages. If the pages answer the question, repeat your "
+    "answer with the page label after each statement. If they do not, reply with exactly "
+    f'"{NOT_IN_MATERIAL}"'
 )
 
 # "p. 12", "pp. 3-4" and "Page 7" are page references; "p1" is a variable.
@@ -126,17 +134,14 @@ def not_in_material(pages: list[Page], problem: str | None = None) -> Answer:
     return Answer(f"{NOT_IN_MATERIAL} The closest pages found are: {closest}.", problem=problem)
 
 
-def parse_reply(reply: str, pages: list[Page], cut_off: bool = False) -> Answer:
-    """Keep a reply only if it cites at least one page that was retrieved."""
+def parse_reply(reply: str, pages: list[Page], cut_off: bool = False) -> Answer | None:
+    """The checked answer, or None if the reply neither refuses nor cites a retrieved page."""
     reply = reply.strip()
     if reply.lower().startswith(NOT_IN_MATERIAL.rstrip(".").lower()):
         return not_in_material(pages)
     text, citations, unknown = check_citations(reply, pages)
     if not citations:
-        return not_in_material(
-            pages,
-            "The local model wrote a reply that cites no retrieved page, so it was discarded.",
-        )
+        return None
     problems = []
     if unknown:
         problems.append(
@@ -145,24 +150,32 @@ def parse_reply(reply: str, pages: list[Page], cut_off: bool = False) -> Answer:
         )
     if cut_off:
         problems.append("The answer was cut off because it reached the token limit.")
-    return Answer(text, citations, " ".join(problems) or None)
+    return Answer(text, citations, " ".join(problems) or None, latex=True)
 
 
 def answer(question: str, pages: list[Page], model: str) -> Answer:
     """Ask the local model. Failures come back as `problem`, so the pages can still be shown."""
+    messages = build_messages(question, pages)
+    # Temperature 0 and a fixed seed make the evaluation repeatable.
+    options = {
+        "temperature": 0,
+        "seed": 0,
+        "num_ctx": CONTEXT_TOKENS,
+        "num_predict": MAX_TOKENS,
+    }
     try:
-        response = get_client().chat(
-            model=model,
-            messages=build_messages(question, pages),
-            think=False,
-            # Temperature 0 and a fixed seed make the evaluation repeatable.
-            options={
-                "temperature": 0,
-                "seed": 0,
-                "num_ctx": CONTEXT_TOKENS,
-                "num_predict": MAX_TOKENS,
-            },
-        )
+        client = get_client()
+        for _ in range(2):  # the first try, then one reminder to cite
+            response = client.chat(model=model, messages=messages, think=False, options=options)
+            reply = response.message.content or ""
+            if checked := parse_reply(reply, pages, response.done_reason == "length"):
+                return checked
+            messages += [
+                {"role": "assistant", "content": reply},
+                {"role": "user", "content": REMINDER},
+            ]
     except ERRORS as error:
         return Answer(problem=explain_error(error, model))
-    return parse_reply(response.message.content or "", pages, response.done_reason == "length")
+    return not_in_material(
+        pages, "The local model wrote a reply that cites no retrieved page, so it was discarded."
+    )

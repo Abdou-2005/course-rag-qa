@@ -20,6 +20,7 @@ You answer students' Calculus questions using only the course pages supplied as 
 - If the documents do not answer the question, start your reply with exactly "Not in the \
 material." Then say in one or two sentences which of the supplied pages come closest and what they \
 cover. Do not answer the question from your own knowledge.
+- Write formulas in plain text with Unicode symbols, for example f'(x) = 3x² or √(x + 1), not LaTeX.
 """
     + WRITING_RULES
 )

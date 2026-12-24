@@ -97,7 +97,7 @@ def run_ask(args: argparse.Namespace) -> None:
 
 def run_eval(args: argparse.Namespace) -> None:
     """Report retrieval metrics and, if the backend is available, check every generated answer."""
-    index, questions = load_index(), load_questions(QUESTIONS)
+    index, questions = load_index(), load_questions(args.questions)
     print(retrieval_report(evaluate_retrieval(index, questions), questions))
     if args.retrieval_only:
         return
@@ -131,6 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("-k", type=int, default=5, help="number of pages to retrieve (default: 5)")
 
     evaluate = commands.add_parser("eval", help="measure retrieval and answers on eval/")
+    evaluate.add_argument("--questions", type=Path, default=QUESTIONS, help="a .jsonl file")
     evaluate.add_argument("--save-answers", type=Path, help="also write the answers to this file")
     for command in (ask, evaluate):
         command.add_argument(

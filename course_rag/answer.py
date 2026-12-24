@@ -11,7 +11,6 @@ NOT_IN_MATERIAL = "Not in the material."
 # The end of the system prompt, the same for every backend.
 WRITING_RULES = """\
 - Be brief: state the answer first, then a short explanation at the level of a first-year student.
-- Write formulas in plain text with Unicode symbols, for example f'(x) = 3x² or √(x + 1), not LaTeX.
 - The pages were extracted from a PDF, which damages formulas: exponents become plain digits (x2 \
 is x²), fractions are flattened, and root signs can disappear. Write the intended formula when \
 the context makes it clear, and say so when it does not.
@@ -34,6 +33,7 @@ class Answer:
     text: str = ""
     citations: list[Citation] = field(default_factory=list)
     problem: str | None = None
+    latex: bool = False  # formulas are LaTeX between $ signs, not plain text
 
     @property
     def not_in_material(self) -> bool:

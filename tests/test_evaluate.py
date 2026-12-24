@@ -36,10 +36,11 @@ def test_summary_counts_misses_as_zero():
     assert metrics["MRR"] == pytest.approx((1 + 1 / 4 + 0 + 1 / 2) / 4)
 
 
-def test_question_file_is_consistent():
-    questions = load_questions(Path("eval/questions.jsonl"))
+@pytest.mark.parametrize(("name", "count"), [("questions", 15), ("holdout", 12)])
+def test_question_files_are_consistent(name, count):
+    questions = load_questions(Path(f"eval/{name}.jsonl"))
     first, last = SAMPLE_PAGES
-    assert len(questions) == 15
+    assert len(questions) == count
     assert all(first <= page <= last for q in questions for page in q.pages)
     assert all((q.kind == "unanswerable") == (not q.pages) for q in questions)
 
