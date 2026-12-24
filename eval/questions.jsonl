@@ -1,0 +1,15 @@
+{"id": 1, "kind": "keyword", "question": "What does the squeeze theorem say?", "pages": [178, 179, 217, 219]}
+{"id": 2, "kind": "keyword", "question": "What does the Intermediate Value Theorem say?", "pages": [196, 216, 219]}
+{"id": 3, "kind": "keyword", "question": "What is the quotient rule for derivatives?", "pages": [263, 343]}
+{"id": 4, "kind": "keyword", "question": "What three conditions make a function continuous at a point?", "pages": [188, 189, 216, 219]}
+{"id": 5, "kind": "keyword", "question": "What are the derivatives of sin x and cos x?", "pages": [286, 343, 346]}
+{"id": 6, "kind": "keyword", "question": "What is the epsilon-delta definition of a limit?", "pages": [202, 203, 216]}
+{"id": 7, "kind": "paraphrase", "question": "How do I differentiate a function that is nested inside another function?", "pages": [295, 296, 342, 344, 346]}
+{"id": 8, "kind": "paraphrase", "question": "How can I find the slope of a curve when I can't solve its equation for y?", "pages": [317, 318, 319, 342]}
+{"id": 9, "kind": "paraphrase", "question": "If a function has a derivative somewhere, can it still have a jump there?", "pages": [244, 245, 247, 345]}
+{"id": 10, "kind": "paraphrase", "question": "How do we get the exact speed at one moment from average speeds over shorter and shorter times?", "pages": [136, 216, 230, 345]}
+{"id": 11, "kind": "paraphrase", "question": "How do I differentiate x raised to the power x?", "pages": [336, 338]}
+{"id": 12, "kind": "paraphrase", "question": "How do derivatives tell a company what it costs to make one more item?", "pages": [279, 342, 346]}
+{"id": 13, "kind": "unanswerable", "question": "What does L'Hôpital's Rule say?", "pages": []}
+{"id": 14, "kind": "unanswerable", "question": "What does the Mean Value Theorem say?", "pages": []}
+{"id": 15, "kind": "unanswerable", "question": "How do I integrate x times e^x by parts?", "pages": []}

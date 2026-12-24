@@ -19,7 +19,7 @@ EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 RRF_K = 60  # standard constant from the RRF paper (Cormack et al., 2009)
 STOPWORDS = frozenset(
     "a an and are as at be by can do does for from how i if in is it of on or that the this to "
-    "we what when where which why with you".split()  # noqa: SIM905
+    "we what when where which why with you".split()
 )
 
 Embedder = Callable[[list[str]], np.ndarray]

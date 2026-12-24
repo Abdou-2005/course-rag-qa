@@ -1,4 +1,4 @@
-"""Command line: `python -m course_rag index | ask | sample`."""
+"""Command line: `python -m course_rag index | ask | eval | sample`."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import sys
 import time
 from pathlib import Path
 
+from course_rag.evaluate import evaluate_retrieval, load_questions, retrieval_report
 from course_rag.ingest import find_pdfs
 from course_rag.render import highlight, snippet
 from course_rag.retrieval import RETRIEVERS, Hit, Index, build_or_load
 from course_rag.sample import SAMPLE_PAGES, download_sample
 
 INDEX_DIR = Path(".index")
+QUESTIONS = Path("eval/questions.jsonl")
 
 
 def page_range(text: str) -> tuple[int, int]:
@@ -68,6 +70,8 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("question")
     ask.add_argument("--retriever", choices=RETRIEVERS, default="hybrid")
     ask.add_argument("-k", type=int, default=5, help="number of pages to retrieve (default: 5)")
+
+    commands.add_parser("eval", help="measure retrieval on the questions in eval/")
     return parser
 
 
@@ -87,3 +91,6 @@ def main() -> None:
         run_index([download_sample(Path("data"))], SAMPLE_PAGES)
     elif args.command == "ask":
         print_hits(load_index().search(args.question, args.k, args.retriever), args.question)
+    elif args.command == "eval":
+        questions = load_questions(QUESTIONS)
+        print(retrieval_report(evaluate_retrieval(load_index(), questions), questions))
