@@ -1,0 +1,15 @@
+# CPU-only PyTorch: without this line, Linux downloads several GB of CUDA libraries.
+--extra-index-url https://download.pytorch.org/whl/cpu
+
+anthropic==2.25.0
+numpy==2.4.6
+pypdf==7.4.2
+rank-bm25==0.2.2
+sentence-transformers==6.3.0
+streamlit==1.69.0
+torch==2.16.0
+transformers==5.27.1
+
+# Development
+pytest==9.2.0
+ruff==0.17.8

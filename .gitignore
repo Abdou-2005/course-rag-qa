@@ -1,0 +1,16 @@
+# Course material is never committed (copyright)
+data/*
+!data/README.md
+
+# Built index
+.index/
+
+# Secrets
+.env
+.streamlit/secrets.toml
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
