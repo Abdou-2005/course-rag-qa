@@ -1,11 +1,15 @@
-"""Measure retrieval quality on questions whose answer pages were checked by hand."""
+"""Measure retrieval and answers on questions whose answer pages were checked by hand."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
+from course_rag.generate import Answer
+from course_rag.ingest import Page
 from course_rag.retrieval import RETRIEVERS, Hit, Index
 
 CUTOFFS = (1, 3, 5)
@@ -75,3 +79,35 @@ def retrieval_report(ranks: dict[str, list[int | None]], questions: list[Questio
         ],
     )
     return f"{summary}\n\nRank of the first correct page:\n\n{details}"
+
+
+def is_correct(question: Question, answer: Answer) -> bool:
+    """Cites a page that answers the question, or says so when the material has no answer."""
+    if not question.pages:
+        return answer.not_in_material
+    cited = {citation.page.page for citation in answer.citations}
+    return not answer.not_in_material and bool(cited & set(question.pages))
+
+
+def evaluate_answers(
+    index: Index, questions: list[Question], answer: Callable[[str, list[Page]], Answer], k: int = 5
+) -> str:
+    """Generate an answer to every question, then report what was cited and whether it is right."""
+
+    def ask(question: Question) -> Answer:
+        return answer(question.question, [hit.page for hit in index.search(question.question, k)])
+
+    index.search("warm up")  # load the embedding model once, before the threads start
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = list(pool.map(ask, questions))
+
+    rows = []
+    for question, reply in zip(questions, answers, strict=True):
+        cited = sorted({citation.page.page for citation in reply.citations})
+        said = "not in the material" if reply.not_in_material else ", ".join(map(str, cited)) or "-"
+        verdict = "yes" if is_correct(question, reply) else "no"
+        expected = ", ".join(map(str, question.pages)) or "not in the material"
+        rows.append([question.question, expected, reply.problem or said, verdict])
+    correct = sum(row[-1] == "yes" for row in rows)
+    table = markdown_table(["Question", "Correct pages", "Cited pages", "Correct"], rows)
+    return f"Answers: {correct}/{len(rows)} correct\n\n{table}"

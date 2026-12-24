@@ -5,9 +5,16 @@ from __future__ import annotations
 import argparse
 import sys
 import time
+from functools import partial
 from pathlib import Path
 
-from course_rag.evaluate import evaluate_retrieval, load_questions, retrieval_report
+from course_rag.evaluate import (
+    evaluate_answers,
+    evaluate_retrieval,
+    load_questions,
+    retrieval_report,
+)
+from course_rag.generate import DEFAULT_MODEL, EFFORTS, NO_CREDENTIALS, answer_question, get_client
 from course_rag.ingest import find_pdfs
 from course_rag.render import highlight, snippet
 from course_rag.retrieval import RETRIEVERS, Hit, Index, build_or_load
@@ -55,6 +62,38 @@ def print_hits(hits: list[Hit], question: str) -> None:
         print("   " + highlight(snippet(hit.passage, question), question, before, after))
 
 
+def run_ask(args: argparse.Namespace) -> None:
+    """Retrieve pages, then print a cited answer, or the pages if there is no answer."""
+    hits = load_index().search(args.question, args.k, args.retriever)
+    if args.retrieval_only:
+        print_hits(hits, args.question)
+        return
+    answer = answer_question(args.question, [hit.page for hit in hits], args.model, args.effort)
+    if answer.text:
+        print(answer.text)
+        if answer.citations:
+            print("\nSources:")
+        for source in dict.fromkeys(answer.citations):
+            print(f'  {source.page.title}: "{snippet(source.quote, args.question, 160)}"')
+    if answer.problem:
+        print(f"\nNote: {answer.problem}")
+    if not answer.text:
+        print_hits(hits, args.question)
+
+
+def run_eval(args: argparse.Namespace) -> None:
+    """Report retrieval metrics and, if Claude is available, check every generated answer."""
+    index, questions = load_index(), load_questions(QUESTIONS)
+    print(retrieval_report(evaluate_retrieval(index, questions), questions))
+    if args.retrieval_only:
+        return
+    if get_client() is None:
+        print(f"\nAnswers were not evaluated. {NO_CREDENTIALS}")
+        return
+    answer = partial(answer_question, model=args.model, effort=args.effort)
+    print("\n" + evaluate_answers(index, questions, answer))
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Define the commands and their flags."""
     parser = argparse.ArgumentParser(prog="python -m course_rag", description=__doc__)
@@ -71,7 +110,11 @@ def build_parser() -> argparse.ArgumentParser:
     ask.add_argument("--retriever", choices=RETRIEVERS, default="hybrid")
     ask.add_argument("-k", type=int, default=5, help="number of pages to retrieve (default: 5)")
 
-    commands.add_parser("eval", help="measure retrieval on the questions in eval/")
+    evaluate = commands.add_parser("eval", help="measure retrieval and answers on eval/")
+    for command in (ask, evaluate):
+        command.add_argument("--model", default=DEFAULT_MODEL, help=f"default: {DEFAULT_MODEL}")
+        command.add_argument("--effort", choices=EFFORTS, default="medium")
+        command.add_argument("--retrieval-only", action="store_true", help="do not call Claude")
     return parser
 
 
@@ -90,7 +133,6 @@ def main() -> None:
         print("Downloading OpenStax Calculus Volume 1 (40 MB, CC BY-NC-SA 4.0) ...")
         run_index([download_sample(Path("data"))], SAMPLE_PAGES)
     elif args.command == "ask":
-        print_hits(load_index().search(args.question, args.k, args.retriever), args.question)
+        run_ask(args)
     elif args.command == "eval":
-        questions = load_questions(QUESTIONS)
-        print(retrieval_report(evaluate_retrieval(load_index(), questions), questions))
+        run_eval(args)

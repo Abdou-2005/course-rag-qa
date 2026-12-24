@@ -43,7 +43,9 @@ def tokenize(text: str) -> list[str]:
 def _load_model():
     # Imported here because it takes seconds, and BM25 does not need it.
     from sentence_transformers import SentenceTransformer
+    from transformers.utils import logging
 
+    logging.disable_progress_bar()
     try:  # after the first download, work offline
         return SentenceTransformer(EMBEDDING_MODEL, device="cpu", local_files_only=True)
     except OSError:

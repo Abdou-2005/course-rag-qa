@@ -1,10 +1,19 @@
 from pathlib import Path
 
 import pytest
+from conftest import fake_embed
 
-from course_rag.evaluate import first_correct_rank, load_questions, summarize
+from course_rag.evaluate import (
+    Question,
+    evaluate_answers,
+    first_correct_rank,
+    is_correct,
+    load_questions,
+    summarize,
+)
+from course_rag.generate import Answer, Citation
 from course_rag.ingest import Page
-from course_rag.retrieval import Hit
+from course_rag.retrieval import Hit, Index
 from course_rag.sample import SAMPLE_PAGES
 
 
@@ -31,3 +40,27 @@ def test_question_file_is_consistent():
     assert len(questions) == 15
     assert all(first <= page <= last for q in questions for page in q.pages)
     assert all((q.kind == "unanswerable") == (not q.pages) for q in questions)
+
+
+def test_answer_is_judged_by_its_cited_pages():
+    page = Page("calc.pdf", 12, "")
+    cited = Answer("Because. [p. 12]", [Citation(page, "")])
+    absent = Answer("Not in the material. Page 12 is close.", [Citation(page, "")])
+    answerable = Question(1, "keyword", "?", [12])
+    unanswerable = Question(2, "unanswerable", "?", [])
+    assert is_correct(answerable, cited)
+    assert not is_correct(answerable, absent)
+    assert not is_correct(answerable, Answer("I know this one."))
+    assert is_correct(unanswerable, absent)
+    assert not is_correct(unanswerable, cited)
+
+
+def test_answer_report_counts_correct_answers():
+    index = Index.build([Page("calc.pdf", 1, "limit"), Page("calc.pdf", 2, "area")], fake_embed)
+    questions = [Question(1, "keyword", "limit", [1]), Question(2, "unanswerable", "area", [])]
+
+    def cite_first_page(question, pages):
+        return Answer("Yes.", [Citation(pages[0], "")])
+
+    report = evaluate_answers(index, questions, cite_first_page)
+    assert report.startswith("Answers: 1/2 correct")
